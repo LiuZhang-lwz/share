@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>演示与实验：视觉搜索实验</title>
+    <style>
+        :root {
+            --primary: #1e3a8a;
+            --secondary: #334155;
+            --accent: #ea580c;
+            --highlight: #2563eb;
+            --bg-light: #f8fafc;
+            --bg-white: #ffffff;
+            --text-main: #1e293b;
+            --text-dark: #0f172a;
+            --text-muted: #64748b;
+            --danger: #ef4444;
+            --success: #22c55e;
+            --border: #cbd5e1;
+        }
+
+        html, body {
+            margin: 0; padding: 0; height: 100%; width: 100%;
+            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+            overflow: hidden; /* Prevent body scroll */
+            background: #000;
+        }
+
+        /* 隐藏滚动条 */
+        .presentation {
+            height: 100vh; width: 100vw;
+            overflow-y: scroll;
+            scroll-snap-type: y mandatory;
+            scroll-behavior: smooth;
+            -ms-overflow-style: none; /* IE and Edge */
+            scrollbar-width: none; /* Firefox */
+        }
+        .presentation::-webkit-scrollbar { display: none; }
+
+        /* 幻灯片通用样式 */
+        .slide {
+            height: 100vh; 
+            width: 100vw;
+            scroll-snap-align: start;
+            scroll-snap-stop: always; /* 强制停在每一页 */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            box-sizing: border-box;
+            padding: 40px 8%;
+            background: var(--bg-white);
+            color: var(--text-main);
+            overflow: hidden;
+        }
+
+        /* 个别幻灯片的背景色交替 */
+        .slide:nth-child(even):not(#title-slide):not(#exp-slide) { background: var(--bg-light); }
+        
+        #title-slide {
+            background: radial-gradient(circle at center, #1e3a8a 0%, #0f172a 100%);
+            color: white;
+            text-align: center;
+        }
+        
+        #exp-slide {
+            background: #0f172a;
+            color: #f8fafc;
+        }
+
+        /* 幻灯片内部内容容器布局 */
+        .slide-content {
+            width: 100%; max-width: 1200px; margin: 0 auto;
+        }
+
+        /* ====== 进场动画系统 ====== */
+        .slide-content > * {
+            opacity: 0;
+            transform: translateY(40px);
+            transition: opacity 0.8s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .slide.active .slide-content > * {
+            opacity: 1; transform: translateY(0);
+        }
+        
+        /* 阶梯延迟 */
+        .slide-content > *:nth-child(1) { transition-delay: 0.1s; }
+        .slide-content > *:nth-child(2) { transition-delay: 0.2s; }
+        .slide-content > *:nth-child(3) { transition-delay: 0.3s; }
+        .slide-content > *:nth-child(4) { transition-delay: 0.4s; }
+        .slide-content > *:nth-child(5) { transition-delay: 0.5s; }
+
+        /* ====== 文字与排版放大 ====== */
+        h1 {
+            font-size: 3.5rem; font-weight: 900; line-height: 1.3; margin: 0 0 20px 0;
+            text-shadow: 0 4px 10px rgba(0,0,0,0.3); letter-spacing: 2px;
+        }
+        .subtitle {
+            font-size: 2rem; color: #93c5fd; font-weight: 600; margin-bottom: 40px;
+        }
+        h2 {
+            font-size: 2.5rem; font-weight: 800; color: var(--primary); 
+            margin: 0 0 30px 0; display: flex; align-items: center;
+        }
+        #exp-slide h2 { color: #38bdf8; text-align: center; justify-content: center;}
+        h2::before {
+            content: ''; display: block; width: 12px; height: 12px; 
+            background: var(--highlight); border-radius: 50%; margin-right: 15px;
+        }
+        #exp-slide h2::before { display: none; }
+
+        h3 { font-size: 1.8rem; font-weight: 700; margin: 0 0 15px 0; color: var(--text-dark);}
+        p { font-size: 1.5rem; line-height: 1.7; color: var(--text-muted); margin: 0 0 20px 0;}
+        .text-light p { color: #cbd5e1; }
+        
+        .large-list { list-style: none; padding: 0; margin: 0; }
+        .large-list li {
+            font-size: 1.5rem; line-height: 1.6; margin-bottom: 24px; color: var(--text-main);
+            background: #fff; padding: 20px 30px; border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.03); border-left: 6px solid var(--highlight);
+        }
+        .large-list .alert-text { color: var(--accent); font-weight: bold;}
+        .large-list .highlight-text { color: var(--highlight); font-weight: bold;}
+
+        /* ====== 核心数据卡片面板 ====== */
+        .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 30px; margin-top: 20px;}
+        .stat-card {
+            background: #fff; border-radius: 16px; padding: 35px; text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .stat-card:hover { transform: translateY(-5px); box-shadow: 0 15px 40px rgba(0,0,0,0.1); }
+        .stat-card h4 { font-size: 1.4rem; color: var(--text-muted); margin: 0 0 15px 0;}
+        .stat-card .val { font-size: 2.8rem; font-weight: 900; color: var(--primary); letter-spacing: 1px;}
+        .stat-card .sub { font-size: 1.2rem; color: #94a3b8; display: block; margin-top: 15px;}
+        .text-red { color: #dc2626 !important; }
+        .text-blue { color: #2563eb !important; }
+        .text-green { color: #16a34a !important; }
+        
+        .quote-block {
+            background: rgba(37, 99, 235, 0.1); border-left: 8px solid var(--highlight);
+            padding: 25px 35px; border-radius: 0 12px 12px 0; margin-top: 30px;
+            font-size: 1.6rem; color: var(--text-dark); font-weight: 600;
+        }
+
+        /* 流程图样式 */
+        .flowchart { display: flex; align-items: center; justify-content: space-between; margin-top: 40px; }
+        .flow-step {
+            background: var(--primary); color: #fff; padding: 25px; border-radius: 12px;
+            text-align: center; font-size: 1.6rem; font-weight: 700; flex: 1;
+            box-shadow: 0 8px 20px rgba(30,58,138,0.2);
+        }
+        .flow-step small { display: block; font-size: 1.2rem; color: #93c5fd; margin-top: 8px; font-weight: normal;}
+        .flow-arrow { font-size: 3rem; color: #cbd5e1; margin: 0 20px; font-weight: bold;}
+
+        /* ====== 精准实验模块样式 ====== */
+        .panel-exp {
+            background: #1e293b; padding: 30px; border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4); width: 100%; max-width: 900px; box-sizing: border-box;
+            border: 1px solid #334155; margin-bottom: 25px; margin: 0 auto;
+        }
+
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 20px; }
+        .form-group { display: flex; flex-direction: column; gap: 8px; }
+        .form-group label { font-weight: 700; font-size: 14px; color: #cbd5e1; }
+        .form-group select {
+            padding: 12px 15px; border: 1px solid #475569; border-radius: 6px;
+            background: #0f172a; font-size: 15px; color: white; outline: none; transition: border-color 0.2s;
+        }
+        .form-group select:focus { border-color: var(--highlight); }
+
+        .btn-exp {
+            background: linear-gradient(135deg, #2563eb, #3b82f6); color: #fff; border: none; padding: 18px 30px;
+            font-size: 18px; font-weight: 800; border-radius: 8px; cursor: pointer; text-transform: uppercase;
+            width: 100%; transition: all 0.2s; box-shadow: 0 6px 15px rgba(37,99,235,0.4); letter-spacing: 2px;
+        }
+        .btn-exp:hover { background: linear-gradient(135deg, #1d4ed8, #2563eb); transform: translateY(-2px); box-shadow: 0 8px 20px rgba(37,99,235,0.5); }
+        .btn-exp:active { transform: translateY(0); }
+
+        /* 模拟区域 */
+        #sim-wrapper {
+            display: none; flex-direction: column; align-items: center; width: 100%; max-width: 714px; margin: 0 auto;
+        }
+        #sim-header-info {
+            width: 100%; display: flex; justify-content: space-between; align-items: center;
+            font-family: ui-monospace, SFMono-Regular, monospace; font-size: 20px; font-weight: 700;
+            padding-bottom: 12px; color: #f8fafc;
+        }
+        
+        #sim-canvas-layer {
+            position: relative; width: 714px; height: 562px; background: #fff;
+            border: 2px solid #cbd5e1; box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            cursor: none; /* 隐藏系统光标 */
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        
+        #sim-canvas { display: block; border-radius: 2px; }
+
+        .instruction-footer {
+            margin-top: 20px; text-align: center; font-size: 16px; color: #cbd5e1; line-height: 1.6;
+            background: rgba(255,255,255,0.05); padding: 15px 25px; border-radius: 8px; border-left: 5px solid var(--highlight);
+        }
+
+        /* 结果面板 */
+        #result-panel { display: none; text-align: center; }
+        .res-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-top: 25px; margin-bottom: 25px;}
+        .res-card-exp {
+            background: #0f172a; border: 1px solid #334155; padding: 25px 15px; 
+            border-radius: 12px; text-align: center;
+        }
+        .res-card-exp h3 { margin: 0 0 10px 0; font-size: 14px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px;}
+        .res-card-exp p { margin: 0; font-size: 28px; font-weight: 800; color: #38bdf8; }
+        .res-card-exp.highlight { background: rgba(37,99,235,0.15); border-color: #1e3a8a; }
+        
+        .insight-box {
+            background: rgba(245, 158, 11, 0.1); border: 1px solid #d97706; border-left: 6px solid #f59e0b;
+            padding: 20px 25px; font-size: 16px; color: #fef3c7; margin-top: 20px; border-radius: 8px; line-height: 1.6; text-align: left;
+        }
+
+        /* ====== 向下箭头动画提示 ====== */
+        @keyframes bounce {
+            0%, 20%, 50%, 80%, 100% { transform: translateY(0); }
+            40% { transform: translateY(-15px); }
+            60% { transform: translateY(-7px); }
+        }
+        .scroll-down {
+            position: absolute; bottom: 4vh; text-align: center; width: 100%;
+            font-size: 1.2rem; color: #94a3b8; font-weight: bold; opacity: 0;
+            transition: opacity 1s 2s; /* 延迟出现 */
+        }
+        .slide.active .scroll-down { opacity: 1; }
+        .scroll-down span {
+            display: block; font-size: 2rem; margin-bottom: 5px; color: var(--highlight);
+            animation: bounce 2s infinite;
+        }
+        #title-slide .scroll-down { color: rgba(255,255,255,0.7); }
+        #title-slide .scroll-down span { color: white; }
+    </style>
+</head>
+<body>
+
+    <!-- 主展示容器: 监听滚动和捕捉 -->
+    <div class="presentation" id="presentation">
+
+        <!-- 第1页：封面 -->
+        <section class="slide" id="title-slide">
+            <div class="slide-content">
+                <h1>视觉搜索行为与表现：<br>行李筛查中的多维度影响</h1>
+                <p class="subtitle">时间压力、自动化辅助与目标预期的交互作用</p>
+                <div style="background:rgba(255,255,255,0.1); padding: 30px; border-radius: 16px; display: inline-block; border: 1px solid rgba(255,255,255,0.2); margin-top:30px;">
+                    <h3 style="color:white; margin-bottom:10px;">文献解析 & 交互实验双端演示区</h3>
+                    <p style="font-size:1.3rem; margin:0; color:#cbd5e1;">原文：Rieger et al. (2021) | Cognitive Research</p>
+                </div>
+            </div>
+            <div class="scroll-down"><span>↓</span> 滚动鼠标滚轮或按方向键向下滑动</div>
+        </section>
+
+        <!-- 第2页：研究背景 -->
+        <section class="slide">
+            <div class="slide-content">
+                <h2>1. 研究背景痛点</h2>
+                <p>机场安全检查是一项高风险的<strong>视觉搜索 (Visual Search)</strong> 任务。在真实工作流中：</p>
+                <ul class="large-list mt-8">
+                    <li><span class="alert-text">⌚ 时间紧迫是常态：</span> 安检员需面对大量排队旅客，常常要在极短时间内做出准确的危险品判断。</li>
+                    <li><span class="highlight-text">🤖 自动化的双刃剑：</span> 新型X光机配备了决策辅助系统 (DSS) 圈画嫌疑物，但由于系统会误报/漏报，反而常常引发违背直觉的协同问题。</li>
+                    <li><span class="highlight-text">🎯 空间预期与经验定势：</span> 经验丰富的安检员会自然形成“违禁品更容易被隐藏在某个角落”的主观注意力偏好。</li>
+                </ul>
+            </div>
+            <div class="scroll-down"><span>↓</span></div>
+        </section>
+
+        <!-- 第3页：研究目的 -->
+        <section class="slide">
+            <div class="slide-content">
+                <h2>2. 核心研究问题设计</h2>
+                <p>本研究设计了巧妙的实验范式，全面拆解以下三个核心变量的影响：</p>
+                <div class="card-grid">
+                    <div class="stat-card">
+                        <h4>变量 A：时间压力</h4>
+                        <div class="val">强 / 弱</div>
+                        <p class="sub pt-4">如何直接影响人的搜索路径与耐心？</p>
+                    </div>
+                    <div class="stat-card">
+                        <h4>变量 B：自动化决策</h4>
+                        <div class="val">人工 / DSS</div>
+                        <p class="sub pt-4">85%准确率的提示，能否在时间高压下挽回局面？</p>
+                    </div>
+                    <div class="stat-card">
+                        <h4>变量 C：目标位置预期</h4>
+                        <div class="val">高概率 / 罕见</div>
+                        <p class="sub pt-4">威胁物出现在意料之中的位置，能否抵消压力盲区？</p>
+                    </div>
+                </div>
+            </div>
+            <div class="scroll-down"><span>↓</span></div>
+        </section>
+
+        <!-- 第4页：实验方法设计 -->
+        <section class="slide">
+            <div class="slide-content">
+                <h2>3. 独创的实验还原方法</h2>
+                <p>为了精确量化安检员“看”的过程，研究使用了严格的 <strong>鼠标遮盖范式 (Mouse-over paradigm)</strong>。</p>
+                
+                <div style="text-align: center; margin: 30px 0;">
+                    <img src="./实验流程.png" alt="实验流程" style="max-width: 100%; max-height: 250px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); border: 2px solid #e2e8f0;">
+                </div>
+
+                <p>图像仅在开始闪现200ms建立整体认知，随后全局变灰。被试必须点击并拖拽180x142的“红框视窗”窥视细节。以此强制追踪计算<strong>搜索面积占比</strong>。</p>
+                
+                <div class="flowchart">
+                    <div class="flow-step">
+                        机器预判提示
+                        <small>亮绿灯/红灯 (500ms)</small>
+                    </div>
+                    <div class="flow-arrow">➔</div>
+                    <div class="flow-step">
+                        注视十字
+                        <small>准备 (1.5s)</small>
+                    </div>
+                    <div class="flow-arrow">➔</div>
+                    <div class="flow-step">
+                        X光全图预览
+                        <small>建立认知 (200ms)</small>
+                    </div>
+                    <div class="flow-arrow">➔</div>
+                    <div class="flow-step" style="background:var(--accent);">
+                        视窗侦查审判
+                        <small>按键反应 (时限5/10s)</small>
+                    </div>
+                </div>
+            </div>
+            <div class="scroll-down"><span>↓</span></div>
+        </section>
+
+        <!-- 第5页：核心结果 1&2 -->
+        <section class="slide">
+            <div class="slide-content">
+                <h2>4. 结果与发现：压力的摧毁与机器的背叛</h2>
+                <div style="display:flex; gap: 40px; margin-bottom:30px;">
+                    <div style="flex:1;">
+                        <h3>⏳ 致命的“时间压力”</h3>
+                        <p>诱发了严重的<strong>速度-准确率权衡</strong>。被试的探索面积急剧变小。在未找到目标时，人们常常迫于压力提前结束搜索（盲目放行）。</p>
+                    </div>
+                    <div style="background:#e2e8f0; width:2px;"></div>
+                    <div style="flex:1;">
+                        <h3>🤖 智能反致“盲”</h3>
+                        <p>因为AI仅有85%的可靠性，整体表现<strong>竟然未超越纯人工查验！</strong>更可怕的是，拥有辅助后，人的主动索敌面积进一步萎缩，产生了依赖性疏漏。</p>
+                    </div>
+                </div>
+                
+                <div class="card-grid" style="margin-top:0;">
+                    <div class="stat-card" style="padding:20px;">
+                        <h4>准确率 (低压 → 高压情况)</h4>
+                        <div class="val text-red">90.4% ↓ 83.7%</div>
+                    </div>
+                    <div class="stat-card" style="padding:20px;">
+                        <h4>识别精确度 (自动化 vs 纯手动)</h4>
+                        <div class="val">86.3% <span style="font-size:1.5rem;color:#94a3b8">不及</span> <span class="text-green">88.3%</span></div>
+                    </div>
+                </div>
+
+                <div style="display:flex; gap: 20px; justify-content: center; margin-top: 30px; align-items: center;">
+                    <img src="./表1.png" alt="数据表1" style="max-width: 48%; max-height: 220px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); border: 2px solid #e2e8f0; object-fit: contain;">
+                    <img src="./数据1.png" alt="数据图表1" style="max-width: 48%; max-height: 220px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); border: 2px solid #e2e8f0; object-fit: contain;">
+                </div>
+            </div>
+            <div class="scroll-down"><span>↓</span></div>
+        </section>
+
+        <!-- 第6页：核心结果 3 -->
+        <section class="slide">
+            <div class="slide-content">
+                <h2>5. 结果与发现：预期的挽救力</h2>
+                <p>当违法物品出现在符合预期的规律常客位时，反应更快且探索面积更少目标也能判决。</p>
+                <p><strong class="alert-text">最特殊的是：在极端高压下，这套经验策略的效应被放大了！</strong>说明人在时间紧迫时，大脑会彻底放弃全面排查，全力梭哈跳看经验热点区。</p>
+
+                <div class="card-grid">
+                    <div class="stat-card">
+                        <h4>辨识反应时间 (预期 vs 意外)</h4>
+                        <div class="val text-blue" style="font-size:2.2rem">2667ms <span style="color:#94a3b8; font-size:1.5rem">快于</span> 3032ms</div>
+                    </div>
+                    <div class="stat-card">
+                        <h4>完成判决所需画面比例</h4>
+                        <div class="val text-green" style="font-size:2.2rem">26.1% <span style="color:#94a3b8; font-size:1.5rem">少于</span> 29.9%</div>
+                    </div>
+                </div>
+                
+                <div style="display:flex; gap: 20px; justify-content: center; margin-top: 25px; align-items: center;">
+                    <img src="./表2.png" alt="数据表2" style="max-width: 48%; max-height: 220px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); border: 2px solid #e2e8f0; object-fit: contain;">
+                    <img src="./数据2.png" alt="数据图表2" style="max-width: 48%; max-height: 220px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); border: 2px solid #e2e8f0; object-fit: contain;">
+                </div>
+
+                <div class="quote-block">
+                    论断论点：时间压迫会导致致命的周边区域（非预期位）漏检。且不完美的自动化不仅不能雪中送炭，反而加剧注意力主动萎缩的倾向。
+                </div>
+            </div>
+            <div class="scroll-down"><span>↓</span></div>
+        </section>
+
+        <!-- 第7页：互动体验引擎 (融合了精准实测模块) -->
+        <section class="slide" id="exp-slide">
+            <div class="slide-content" style="max-width: 1000px;">
+                <h2 style="margin-bottom:15px; width:100%;">6. 💡 交互式精确还原测验</h2>
+                <p style="color:#cbd5e1; font-size:1.2rem; text-align:center; margin-bottom:20px;">参数依照 Rieger et al(2021) 精准配置。体验真实的 Mouse-over 遮盖范式与高保真流程逻辑。</p>
+
+                <div class="panel-exp" id="controls-panel">
+                    <div style="background: rgba(14,165,233,0.1); color: #7dd3fc; border: 1px solid #0284c7; padding: 12px 15px; border-radius: 6px; font-size: 14px; margin-bottom: 25px; text-align:center;">
+                        📍 本网页单次推演内，必含管制刀具目标。请配置参量感受不同难度。
+                    </div>
+                    
+                    <div class="grid-3">
+                        <div class="form-group">
+                            <label>① 时间压力 (Time Pressure)</label>
+                            <select id="sel-pressure">
+                                <option value="5">高时间压力 (极限 5 秒)</option>
+                                <option value="10">低时间压力 (充裕 10 秒)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>② 系统辅助 (Automation)</label>
+                            <select id="sel-auto">
+                                <option value="false">手动组 (无DSS预警)</option>
+                                <option value="true" selected>辅助组 (DSS开启预警红圈)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>③ 目标位置 (Target Expectancy)</label>
+                            <select id="sel-expectancy">
+                                <option value="expected" selected>预期区 (70%规律象限)</option>
+                                <option value="unexpected">非预期区 (30%意外角落)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button class="btn-exp" id="btn-start">▶ 开始真实环境试验</button>
+                </div>
+
+                <!-- 实验进行区域 -->
+                <div id="sim-wrapper">
+                    <div id="sim-header-info">
+                        <span id="ui-timer" style="color: #f87171;">0.0 s</span>
+                        <span id="ui-cue" style="color: #f8fafc;"></span>
+                    </div>
+                    <div id="sim-canvas-layer">
+                        <canvas id="sim-canvas" width="714" height="562"></canvas>
+                    </div>
+                    <div class="instruction-footer">
+                        按住【鼠标左键并移动】启动180x142透视镜。<br>
+                        键盘【Q键】=未发现危险，【W键】=发现危险(刀具)。超时按Q算。
+                    </div>
+                </div>
+
+                <!-- 结果面板 -->
+                <div class="panel-exp" id="result-panel">
+                    <h2 style="margin: 0 0 10px 0; color: #f8fafc; font-size: 26px;">📊 决策数据清算报告</h2>
+                    
+                    <div class="res-grid">
+                        <div class="res-card-exp">
+                            <h3>准度结论 (Acc)</h3>
+                            <p id="res-acc" style="font-size: 20px;"></p>
+                        </div>
+                        <div class="res-card-exp">
+                            <h3>敲回车时 (RT)</h3>
+                            <p id="res-rt"></p>
+                        </div>
+                        <div class="res-card-exp highlight">
+                            <h3>搜索覆盖度</h3>
+                            <p id="res-amount"></p>
+                        </div>
+                        <div class="res-card-exp highlight">
+                            <h3>扫探速度</h3>
+                            <p id="res-speed"></p>
+                        </div>
+                    </div>
+                    
+                    <div class="insight-box" id="res-insight"></div>
+                    <button class="btn-exp" id="btn-reset" style="margin-top: 25px; background: #475569; width:auto; border: 1px solid #64748b; box-shadow:none; padding:12px 30px; font-size:16px;">⟲ 调整参数，继续试验</button>
+                </div>
+
+            </div>
+            <div class="scroll-down"><span>↓</span></div>
+        </section>
+
+        <!-- 第8页：指导实践 -->
+        <section class="slide">
+            <div class="slide-content">
+                <h2>7. 引申与实践应用价值</h2>
+                <p>基于测验数据得出的血淋淋的教训，在安全与医疗视觉排查等长运维领域：</p>
+                <div class="card-grid" style="margin-top:40px;">
+                    <div class="stat-card" style="box-shadow: 0 5px 20px rgba(234,88,12,0.1); border-top: 5px solid var(--accent)">
+                        <h4 style="color:var(--text-dark); font-weight:800; font-size:1.6rem">压力的断崖线是底线</h4>
+                        <p class="sub" style="font-size:1.4rem; color:var(--text-muted); line-height:1.6; margin-top:20px;">时间紧迫时操作员极易触发“速度换正确率”。优化排队疏解避免安检员被催促，是不可妥协的机制防线。</p>
+                    </div>
+                    <div class="stat-card" style="box-shadow: 0 5px 20px rgba(37,99,235,0.1); border-top: 5px solid var(--highlight)">
+                        <h4 style="color:var(--text-dark); font-weight:800; font-size:1.6rem">警惕智能机器依赖症</h4>
+                        <p class="sub" style="font-size:1.4rem; color:var(--text-muted); line-height:1.6; margin-top:20px;">半吊子的AI辅助不仅无益反而有害（人脑产生惰性外包心理），必须刻意穿插无辅助考核，或彻底抛弃低可靠预警系统。</p>
+                    </div>
+                    <div class="stat-card" style="box-shadow: 0 5px 20px rgba(16,185,129,0.1); border-top: 5px solid #10b981">
+                        <h4 style="color:var(--text-dark); font-weight:800; font-size:1.6rem">强制打破习惯舒适圈</h4>
+                        <p class="sub" style="font-size:1.4rem; color:var(--text-muted); line-height:1.6; margin-top:20px;">红蓝对抗：必须通过持续训练向“边角冷门盲区”投放模拟危险品，对抗经验定势，防止机体忘却全图搜索意识。</p>
+                    </div>
+                </div>
+            </div>
+            <div class="scroll-down" style="bottom: 20px;"><span>👆 您已浏览至最后一页</span> 上滑回看所有材料</div>
+        </section>
+
+    </div>
+
+    <!-- ===== JS 互动引擎：包含PPT滚动与精准文献实验 ===== -->
+    <script>
+        /* ================= 1. PPT 滑动控制 ================= */
+        const presentation = document.getElementById('presentation');
+        const slides = document.querySelectorAll('.slide');
+        let isSimRunning = false; // 标志是否在测验进程中
+
+        const observerOptions = { root: presentation, threshold: 0.5 };
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('active');
+                }
+            });
+        }, observerOptions);
+
+        slides.forEach(slide => observer.observe(slide));
+
+        // 键盘翻页支持 (若查缉实验运行中，拦截键盘避免翻页)
+        document.addEventListener('keydown', (e) => {
+            if (isSimRunning) {
+                // 拦截滑动按键防干扰实验的视窗
+                if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '].includes(e.key)) {
+                    e.preventDefault();
+                }
+                return;
+            }
+
+            if (e.target.tagName === 'SELECT' || e.target.tagName === 'BUTTON') return;
+            const currentIdx = Array.from(slides).findIndex(s => {
+                const rect = s.getBoundingClientRect();
+                return rect.top >= -10 && rect.top <= window.innerHeight / 2;
+            });
+            
+            if ((e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') && currentIdx < slides.length - 1) {
+                e.preventDefault();
+                slides[currentIdx + 1].scrollIntoView({behavior: 'smooth'});
+            }
+            if ((e.key === 'ArrowUp' || e.key === 'PageUp') && currentIdx > 0) {
+                e.preventDefault();
+                slides[currentIdx - 1].scrollIntoView({behavior: 'smooth'});
+            }
+        });
+
+        /* ================= 2. 精准复刻实验（严密逻辑） ================= */
+        const W = 714;
+        const H = 562;
+        const RECT_W = 180;
+        const RECT_H = 142;
+        const CELL_SIZE = 10;
+        const COLS = Math.ceil(W / CELL_SIZE);
+        const ROWS = Math.ceil(H / CELL_SIZE);
+
+        const canvas = document.getElementById('sim-canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        
+        let state = 'IDLE'; // IDLE, CUE, FIXATION, PREVIEW, SEARCH, END
+        let config = {};
+        let trialStartTime = 0;
+        let mouseX = W / 2; let mouseY = H / 2;
+        let isMousePressed = false;
+        
+        let grid = [];
+        let coveredCells = 0;
+        const totalCells = COLS * ROWS;
+
+        let bgShapes = [];
+        let targetPos = { x: 0, y: 0, angle: 0 };
+
+        function initStimuli() {
+            bgShapes = [];
+            for(let i=0; i<35; i++) {
+                bgShapes.push({
+                    x: 60 + Math.random() * (W - 120),
+                    y: 60 + Math.random() * (H - 120),
+                    w: 30 + Math.random() * 150,
+                    h: 30 + Math.random() * 150,
+                    r: Math.random() * Math.PI,
+                    c: `rgba(${Math.random()>0.4?148:100}, ${Math.random()>0.4?163:110}, ${Math.random()>0.4?184:140}, ${0.5 + Math.random()*0.3})`,
+                    isRect: Math.random() > 0.4
+                });
+            }
+
+            let quad = 4; // 预期位置: 右下
+            if (config.expectancy === 'unexpected') {
+                const others = [1, 2, 3];
+                quad = others[Math.floor(Math.random() * others.length)];
+            }
+            
+            let xMin, xMax, yMin, yMax;
+            if(quad === 1) { xMin=60; xMax=W/2-60; yMin=60; yMax=H/2-60; }        
+            if(quad === 2) { xMin=W/2+60; xMax=W-60; yMin=60; yMax=H/2-60; }      
+            if(quad === 3) { xMin=60; xMax=W/2-60; yMin=H/2+60; yMax=H-60; }      
+            if(quad === 4) { xMin=W/2+60; xMax=W-60; yMin=H/2+60; yMax=H-60; }    
+            
+            targetPos = {
+                x: xMin + Math.random() * (xMax - xMin),
+                y: yMin + Math.random() * (yMax - yMin),
+                angle: Math.random() * Math.PI
+            };
+        }
+
+        function drawLuggageBase() {
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 0, W, H);
+            
+            ctx.fillStyle = '#e2e8f0';
+            ctx.beginPath();
+            ctx.roundRect(40, 40, W-80, H-80, 20); 
+            ctx.fill();
+            ctx.lineWidth = 5; 
+            ctx.strokeStyle = '#cbd5e1'; 
+            ctx.stroke();
+
+            bgShapes.forEach(s => {
+                ctx.save();
+                ctx.translate(s.x, s.y);
+                ctx.rotate(s.r);
+                ctx.fillStyle = s.c;
+                if (s.isRect) {
+                    ctx.fillRect(-s.w/2, -s.h/2, s.w, s.h);
+                    ctx.strokeStyle = 'rgba(0,0,0,0.1)'; ctx.strokeRect(-s.w/2, -s.h/2, s.w, s.h);
+                } else {
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, Math.max(10, s.w/2), Math.max(10, s.h/2), 0, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.strokeStyle = 'rgba(0,0,0,0.1)'; ctx.stroke();
+                }
+                ctx.restore();
+            });
+        }
+        
+        function drawTarget() {
+            ctx.save();
+            ctx.translate(targetPos.x, targetPos.y);
+            ctx.rotate(targetPos.angle);
+            ctx.fillStyle = '#1e293b'; 
+            ctx.fillRect(-35, -7, 25, 14); 
+            ctx.fillStyle = '#475569'; 
+            ctx.beginPath();
+            ctx.moveTo(-10, -5); ctx.lineTo(40, 0); ctx.lineTo(-10, 5); ctx.fill();
+            ctx.restore();
+        }
+
+        document.getElementById('btn-start').addEventListener('click', () => {
+            config.timeLimit = parseInt(document.getElementById('sel-pressure').value);
+            config.auto = document.getElementById('sel-auto').value === 'true';
+            config.expectancy = document.getElementById('sel-expectancy').value;
+            
+            grid = Array.from({length: ROWS}, () => Array(COLS).fill(false));
+            coveredCells = 0;
+            isMousePressed = false;
+            mouseX = W / 2; mouseY = H / 2;
+            isSimRunning = true;
+            
+            document.getElementById('controls-panel').style.display = 'none';
+            document.getElementById('result-panel').style.display = 'none';
+            document.getElementById('sim-wrapper').style.display = 'flex';
+            document.getElementById('ui-timer').innerText = '';
+            document.getElementById('ui-cue').innerText = '';
+
+            initStimuli();
+            startPhases();
+        });
+
+        function startPhases() {
+            if (config.auto) {
+                state = 'CUE';
+                document.getElementById('ui-cue').innerText = 'Gefährlicher Gegenstand (包含危险)';
+                document.getElementById('ui-cue').style.color = '#ef4444';
+                requestAnimationFrame(renderSim);
+                
+                setTimeout(() => {
+                    state = 'FIXATION';
+                    document.getElementById('ui-cue').innerText = '';
+                    setTimeout(() => runPreview(), 1500);
+                }, 500);
+            } else {
+                state = 'FIXATION';
+                requestAnimationFrame(renderSim);
+                setTimeout(() => runPreview(), 2000);
+            }
+        }
+
+        function runPreview() {
+            state = 'PREVIEW';
+            trialStartTime = Date.now();
+            setTimeout(() => {
+                if(state !== 'END') state = 'SEARCH';
+            }, 200);
+        }
+
+        // 光标行为控制
+        const canvasLayer = document.getElementById('sim-canvas-layer');
+        canvasLayer.addEventListener('mousemove', e => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        });
+
+        canvasLayer.addEventListener('mousedown', e => {
+            if (state === 'SEARCH') isMousePressed = true;
+        });
+        window.addEventListener('mouseup', () => {
+            isMousePressed = false;
+        });
+        canvasLayer.addEventListener('mouseleave', () => {
+            isMousePressed = false;
+        });
+        canvasLayer.addEventListener('contextmenu', e => e.preventDefault());
+
+        document.addEventListener('keydown', e => {
+            if (state !== 'SEARCH') return;
+            const k = e.key.toLowerCase();
+            if (k === 'q') triggerEnd('ABSENT');
+            if (k === 'w') triggerEnd('PRESENT');
+        });
+
+        function renderSim() {
+            if (state === 'IDLE' || state === 'END') return;
+
+            ctx.clearRect(0, 0, W, H);
+
+            if (state === 'CUE') {
+                ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath(); ctx.arc(W - W/4, H/2, 25, 0, Math.PI*2); ctx.fill();
+            } 
+            else if (state === 'FIXATION') {
+                ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = '#111';
+                ctx.fillRect(W/2 - 15, H/2 - 2, 30, 4);
+                ctx.fillRect(W/2 - 2, H/2 - 15, 4, 30);
+            } 
+            else if (state === 'PREVIEW' || state === 'SEARCH') {
+                drawLuggageBase();
+                drawTarget();
+
+                if (state === 'SEARCH') {
+                    const rx = mouseX - RECT_W/2;
+                    const ry = mouseY - RECT_H/2;
+
+                    ctx.fillStyle = '#808080'; 
+                    
+                    if (isMousePressed) {
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+                        ctx.moveTo(rx, ry); ctx.lineTo(rx, ry + RECT_H); ctx.lineTo(rx + RECT_W, ry + RECT_H); ctx.lineTo(rx + RECT_W, ry); ctx.closePath();
+                        ctx.fill('evenodd');
+                        
+                        ctx.strokeStyle = '#000000';
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(rx, ry, RECT_W, RECT_H);
+                        
+                        const startC = Math.max(0, Math.floor(rx/CELL_SIZE));
+                        const endC = Math.min(COLS-1, Math.floor((rx+RECT_W)/CELL_SIZE));
+                        const startR = Math.max(0, Math.floor(ry/CELL_SIZE));
+                        const endR = Math.min(ROWS-1, Math.floor((ry+RECT_H)/CELL_SIZE));
+                        
+                        for (let r = startR; r <= endR; r++) {
+                            for (let c = startC; c <= endC; c++) {
+                                if (!grid[r][c]) {
+                                    grid[r][c] = true;
+                                    coveredCells++;
+                                }
+                            }
+                        }
+                    } else {
+                        ctx.fillRect(0, 0, W, H);
+                        ctx.strokeStyle = '#ef4444';
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(rx, ry, RECT_W, RECT_H);
+                    }
+                }
+
+                if (config.auto) {
+                    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, W-6, H-6);
+                }
+
+                const elapsed = (Date.now() - trialStartTime) / 1000;
+                let left = config.timeLimit - elapsed;
+                
+                if (left <= 0) {
+                    left = 0;
+                    triggerEnd('TIMEOUT'); 
+                }
+                document.getElementById('ui-timer').innerText = left.toFixed(1) + ' s';
+            }
+            
+            if (state !== 'END') requestAnimationFrame(renderSim);
+        }
+
+        function triggerEnd(response) {
+            if(state === 'END') return;
+            state = 'END';
+            isSimRunning = false;
+            
+            const rtMillis = Date.now() - trialStartTime;
+            const rtSec = rtMillis / 1000;
+            const coveragePerc = (coveredCells / totalCells) * 100;
+            const speed = response === 'TIMEOUT' ? (coveragePerc / config.timeLimit) : (coveragePerc / rtSec);
+
+            let decisionStr, hit;
+            if (response === 'TIMEOUT') { decisionStr = '超时按Q (漏检)'; hit = false; }
+            else if(response === 'ABSENT') { decisionStr = '手工判Q (漏检)'; hit = false; }
+            else { decisionStr = '手工判W (查获)'; hit = true; }
+
+            document.getElementById('sim-wrapper').style.display = 'none';
+            document.getElementById('result-panel').style.display = 'block';
+            
+            document.getElementById('res-acc').innerHTML = hit 
+                ? `<span style="color:var(--success)">正确检出 (Hit)</span><br><small style="font-size:12px;color:#94a3b8;font-weight:normal">${decisionStr}</small>` 
+                : `<span style="color:var(--danger)">致命漏检 (Miss)</span><br><small style="font-size:12px;color:#94a3b8;font-weight:normal">${decisionStr}</small>`;
+                
+            document.getElementById('res-rt').innerText = response === 'TIMEOUT' ? '> ' + config.timeLimit + ' s' : rtSec.toFixed(2) + ' s';
+            document.getElementById('res-amount').innerText = coveragePerc.toFixed(1) + ' %';
+            document.getElementById('res-speed').innerText = speed.toFixed(1) + ' %/s';
+
+            let insightHtml = '<strong>本次测试推演洞察：</strong><br>';
+            if (!hit && config.timeLimit === 5 && config.auto) {
+                insightHtml += "即便DSS亮了外圈红灯辅助，<strong>高时间压力依然极大诱发了放行/漏报</strong>。还原了文献中的致命结论：极高时间压迫下，人会盲目相信运气或匆忙妥协终止排查(Speed-Accuracy Trade-off)。";
+            } else if (hit && config.expectancy === 'expected') {
+                insightHtml += "目标处于【预期常客区】，使得您的视窗探索可以“抄近道”，更早触发了识别判决。这体现了<strong>强大的空间经验指引作用</strong>。";
+            } else if (!hit && config.expectancy === 'unexpected') {
+                insightHtml += "目标处于意想不到的位置！文献强调，非常规位置结合时间逼迫是<strong>漏检率的极重灾区</strong>。盲区一旦形成定势，搜索探照灯根本扫不到边缘。";
+            } else {
+                insightHtml += "完美吻合视觉搜索自我终止模型 (Visual Search Self-terminating model)：操作者一旦发现目标，或因时间枯竭主观放弃，都会立刻终止搜索。";
+            }
+            document.getElementById('res-insight').innerHTML = insightHtml;
+        }
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            document.getElementById('result-panel').style.display = 'none';
+            document.getElementById('controls-panel').style.display = 'block';
+        });
+
+    </script>
+</body>
+</html>
